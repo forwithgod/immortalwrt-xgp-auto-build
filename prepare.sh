@@ -56,6 +56,11 @@ echo "add TD-TECH option id patch"
 cp ../999-add-TD-TECH-option-id.patch ./target/linux/rockchip/patches-6.12/999-add-TD-TECH-option-id.patch
 ls -lah ./target/linux/rockchip/patches-6.12/999-add-TD-TECH-option-id.patch
 
+# 6.12.121 起 phy-rockchip-snps-pcie3.c 的 poll 超时参数改了，上游 700 patch hunk4 不再适用，这里覆盖成修好的版本
+if [ -f ../700-phy-rockchip-snps-pcie3-rk3568-update-fw-when-init.patch ]; then
+    cp ../700-phy-rockchip-snps-pcie3-rk3568-update-fw-when-init.patch ./target/linux/rockchip/patches-6.12/700-phy-rockchip-snps-pcie3-rk3568-update-fw-when-init.patch
+fi
+
 if [ -f "feeds/packages/lang/rust/Makefile" ]; then
    bash -c "cd feeds/packages && git checkout -- \"lang/rust/Makefile\""
 fi
