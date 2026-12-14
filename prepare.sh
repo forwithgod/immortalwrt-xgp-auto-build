@@ -66,6 +66,15 @@ echo "install feeds"
 ./scripts/feeds install -a || { echo "install feeds failed"; exit 1; }
 ./scripts/feeds install -a -f -p qmodem || { echo "install qmodem feeds failed"; exit 1; }
 
+# --- libqmi: 只有 main 分支带 FOXAP (QMI 服务 0xE4)，DW5934e 的 FCC 解锁需要 ---
+# 1.40 尚未发版，main 当前为 1.39.1，锁定 commit 保证可复现
+echo "bump libqmi to main for FOXAP support"
+QMI_COMMIT=1cad48593c8335b9b18992f97bf5320b110a112a
+sed -i "s/^PKG_VERSION:=.*/PKG_VERSION:=1.39.1/" feeds/packages/libs/libqmi/Makefile
+sed -i "s/^PKG_SOURCE_VERSION:=.*/PKG_SOURCE_VERSION:=${QMI_COMMIT}/" feeds/packages/libs/libqmi/Makefile
+sed -i "s/^PKG_MIRROR_HASH:=.*/PKG_MIRROR_HASH:=skip/" feeds/packages/libs/libqmi/Makefile
+grep -E '^(PKG_VERSION|PKG_SOURCE_VERSION|PKG_MIRROR_HASH)' feeds/packages/libs/libqmi/Makefile || exit 1
+
 if [ -L "package/zz-packages" ]; then
     echo "package/zz-packages is already a symlink"
 else

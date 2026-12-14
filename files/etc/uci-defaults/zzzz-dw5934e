@@ -1,0 +1,21 @@
+#!/bin/sh
+# DW5934e (105b:e11d) 首次启动配置
+
+# FCC 解锁脚本开机自启
+[ -x /etc/init.d/zz-fcc-unlock ] && ln -sf ../init.d/zz-fcc-unlock /etc/rc.d/S96zz-fcc-unlock
+
+# MBIM 拨号接口（先不自动拨，等解锁确认后再改 auto=1）
+uci -q delete network.wwan
+uci set network.wwan=interface
+uci set network.wwan.proto='mbim'
+uci set network.wwan.device='/dev/wwan0mbim0'
+uci set network.wwan.apn=''
+uci set network.wwan.auth='none'
+uci set network.wwan.pincode=''
+uci set network.wwan.auto='0'
+uci commit network
+
+# 如需禁止 qmodem 扫描/接管这个 PCIe 模组，取消下一行注释
+# uci set qmodem.main.enable_pcie_scan='0'; uci commit qmodem
+
+exit 0

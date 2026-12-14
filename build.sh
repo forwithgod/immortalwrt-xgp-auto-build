@@ -1,15 +1,16 @@
 #!/bin/bash
 cd immortalwrt
 
-cat ../xgp.config > .config
+cat ../xgp.config ../dw5934e.config > /tmp/zz-base.config
+cp /tmp/zz-base.config .config
 echo "make defconfig"
 make defconfig || { echo "defconfig failed"; exit 1; }
 echo "diff initial config and new config:"
-diff ../xgp.config .config
+diff /tmp/zz-base.config .config
 echo "diff initial config and new config (from old config only):"
-diff ../xgp.config .config | grep -e "^<" | grep -v "^< #"
+diff /tmp/zz-base.config .config | grep -e "^<" | grep -v "^< #"
 echo "diff initial config and new config (from new config only):"
-diff ../xgp.config .config | grep -e "^>" | grep -v "^> #"
+diff /tmp/zz-base.config .config | grep -e "^>" | grep -v "^> #"
 echo "check device exist"
 grep -Fxq "CONFIG_TARGET_rockchip_armv8_DEVICE_nlnet_xiguapi-v3=y" .config || exit 1
 
