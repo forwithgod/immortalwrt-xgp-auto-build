@@ -1,54 +1,59 @@
 #!/bin/sh /etc/rc.common
-# Foxconn/Dell DW5934e (SDX72, PCI 105b:e11d) FCC unlock
+# Foxconn/Dell DW5934e (SDX72, 105b:e11d) FCC unlock
 #
-# 解锁算法 (SySS 逆向 FoxFlss / Windows 驱动):
-#   HASH = SALT + md5(FWVER + APPSVER + IMEI + SALT + MAGIC)
-#   DW5932e(SDX62) MAGIC=FDE1, 走 FOX 服务 0xE3
-#   DW5934e(SDX72) MAGIC=FDE2, 走 FOXAP 服务 0xE4
-# 本脚本先试 FOX(0xE3) 的简单形式 "${HASH},48"；
-# 若失败，说明该固件只认 FOXAP 的二进制 payload，需要额外的小工具。
+# 算法 (SySS 逆向): HASH = SALT + md5(FWVER + APPSVER + IMEI + SALT + MAGIC)
+#   DW5932e(SDX62) MAGIC=FDE1, DW5934e(SDX72) MAGIC=FDE2
+#
+# 重要: 必须用 --device-open-mbim 直接打开 /dev/wwan0mbim0；
+# 用 --device-open-proxy 会卡死并把模组搞挂（实测）。
+# 该模组对不支持的 QMI 消息很敏感，任何一步失败都可能需要断电重启模组。
 
 START=96
 
 PORT=/dev/wwan0mbim0
+LOCK=/tmp/.fcc-unlock.done
+LOG_TAG=fcc-unlock
 
-qmi() { qmicli --device-open-proxy --device="$PORT" "$@" 2>/dev/null; }
+qmi() { timeout 15 qmicli --device-open-mbim --device="$PORT" "$@" 2>/dev/null; }
 
 start() {
-	local i=0 FW APPS IMEI SALT HASH
+	[ -e "$LOCK" ] && return 0
+	[ -e "$PORT" ] || { logger -t $LOG_TAG "no $PORT"; return 0; }
 
-	while [ $i -lt 40 ]; do
-		[ -e "$PORT" ] && break
-		i=$((i + 1)); sleep 2
-	done
-	if [ ! -e "$PORT" ]; then
-		logger -t fcc-unlock "no $PORT, skip"
-		return 0
-	fi
-
-	i=0
-	while [ $i -lt 20 ]; do
-		FW=$(qmi --fox-get-firmware-version=firmware-mcfg | sed -n "s/.*Version: '\(.*\)'/\1/p" | sed -e 's/\.[^.]*\.[^.]*$//')
-		APPS=$(qmi --fox-get-firmware-version=apps | sed -n "s/.*Version: '\(.*\)'/\1/p")
+	local i=0 IMEI FW APPS SALT HASH OUT
+	while [ $i -lt 15 ]; do
 		IMEI=$(qmi --dms-get-ids | sed -n "s/.*IMEI: '\(.*\)'/\1/p")
-		[ -n "$FW" ] && [ -n "$APPS" ] && [ -n "$IMEI" ] && break
-		i=$((i + 1)); sleep 3
+		[ -n "$IMEI" ] && break
+		i=$((i + 1)); sleep 4
 	done
+	[ -n "$IMEI" ] || { logger -t $LOG_TAG "modem not responding, skip"; return 1; }
 
-	if [ -z "$IMEI" ]; then
-		logger -t fcc-unlock "cannot read modem info (fw='$FW' apps='$APPS')"
-		return 1
-	fi
+	FW=$(qmi --fox-get-firmware-version=firmware-mcfg | sed -n "s/.*Version: '\(.*\)'/\1/p" | sed -e 's/\.[^.]*\.[^.]*$//')
+	APPS=$(qmi --fox-get-firmware-version=apps | sed -n "s/.*Version: '\(.*\)'/\1/p")
+	[ -n "$FW" ] && [ -n "$APPS" ] || { logger -t $LOG_TAG "cannot read firmware version"; return 1; }
 
 	SALT=$(LC_ALL=C tr -dc 'a-z0-9' < /dev/urandom | head -c 4)
 	HASH="$SALT$(printf '%s%s%s%s%s' "$FW" "$APPS" "$IMEI" "$SALT" 'FDE2' | md5sum | cut -c1-32)"
 
-	logger -t fcc-unlock "unlock fw=$FW apps=$APPS"
-	if qmi --fox-set-fcc-authentication="$HASH,48"; then
-		logger -t fcc-unlock "FOX unlock OK"
-		# eSIM 版本的物理卡通常在另一个槽位，按需切换
-		[ -x /usr/bin/mbimcli ] && mbimcli -d "$PORT" -p --ms-set-device-slot-mappings=0 >/dev/null 2>&1
-	else
-		logger -t fcc-unlock "FOX unlock failed; DW5934e may need FOXAP(0xE4) binary payload"
+	logger -t $LOG_TAG "unlock fw=$FW apps=$APPS"
+
+	# FOX (0xE3)
+	OUT=$(qmi --fox-set-fcc-authentication="$HASH,48")
+	if [ -z "$OUT" ] && mbimcli -d "$PORT" --query-radio-state 2>/dev/null | grep -q "Software radio state: 'on'"; then
+		logger -t $LOG_TAG "FOX unlock OK"
+		touch "$LOCK"
+		return 0
 	fi
+	logger -t $LOG_TAG "FOX failed"
+
+	# FOXAP (0xE4)：DW5934e 可能需要 43 字节二进制 payload，qmicli 的字符串 TLV 传不了 0x00，
+	# 这里只试 hash 形式；失败需要 FoxFlss 或专用工具。
+	OUT=$(qmi --foxap-set-fcc-authentication="$HASH,43")
+	if [ -z "$OUT" ] && mbimcli -d "$PORT" --query-radio-state 2>/dev/null | grep -q "Software radio state: 'on'"; then
+		logger -t $LOG_TAG "FOXAP unlock OK"
+		touch "$LOCK"
+		return 0
+	fi
+	logger -t $LOG_TAG "FOXAP failed; DW5934e may need FoxFlss / binary payload"
+	return 1
 }
