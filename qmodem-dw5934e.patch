@@ -1,0 +1,95 @@
+diff --git a/application/qmodem/files/usr/share/qmodem/modem_dial.sh b/application/qmodem/files/usr/share/qmodem/modem_dial.sh
+index b319532..40d30ce 100755
+--- a/application/qmodem/files/usr/share/qmodem/modem_dial.sh
++++ b/application/qmodem/files/usr/share/qmodem/modem_dial.sh
+@@ -1255,6 +1255,9 @@ mbim_dial(){
+ 
+ mhi_dial()
+ {
++    if [ -z "$apn" ];then
++        apn="auto"
++    fi
+     qmi_dial
+ }
+ 
+diff --git a/application/qmodem/files/usr/share/qmodem/vendor/foxconn.sh b/application/qmodem/files/usr/share/qmodem/vendor/foxconn.sh
+index eaf15a2..fdf6a3a 100644
+--- a/application/qmodem/files/usr/share/qmodem/vendor/foxconn.sh
++++ b/application/qmodem/files/usr/share/qmodem/vendor/foxconn.sh
+@@ -243,15 +243,20 @@ sim_info()
+         return
+     fi
+     
+-    # Only T99W368 returns unreadable text operator names; force numeric COPS
+-    # format just for that model so existing Foxconn models keep their current
+-    # behaviour.
++    # Some Foxconn modules (e.g. T99W368/T99W640) return unreadable text
++    # operator names ("????"). Retry in numeric PLMN format if needed.
+     case "$name" in
+         "t99w368")
+             cmd_cops_numeric "$at_port" > /dev/null 2>&1
+             ;;
+     esac
+     isp=$(cmd_cops_query "$at_port" | sed -n '2p' | awk -F'"' '{print $2}')
++    case "$isp" in
++        ""|*\?*)
++            cmd_cops_numeric "$at_port" > /dev/null 2>&1
++            isp=$(cmd_cops_query "$at_port" | sed -n '2p' | awk -F'"' '{print $2}')
++            ;;
++    esac
+     if [ "$isp" = "CHN-CMCC" ] || [ "$isp" = "CMCC" ]|| [ "$isp" = "46000" ]; then
+          isp="中国移动"
+     # # elif [ "$isp" = "CHN-UNICOM" ] || [ "$isp" = "UNICOM" ] || [ "$isp" = "46001" ]; then
+diff --git a/driver/quectel_MHI/src/controllers/mhi_qti.c b/driver/quectel_MHI/src/controllers/mhi_qti.c
+index 3490600..d260bbd 100644
+--- a/driver/quectel_MHI/src/controllers/mhi_qti.c
++++ b/driver/quectel_MHI/src/controllers/mhi_qti.c
+@@ -1069,6 +1069,8 @@ static struct pci_device_id mhi_pcie_device_id[] = {
+ 	{PCI_DEVICE(MHI_PCIE_VENDOR_ID, 0x011a)}, //SDX35
+ 	{PCI_DEVICE(MHI_PCIE_VENDOR_ID, 0x0309)}, //SDX7X
+ 	{PCI_DEVICE(0x105b, 0xe0f5)}, //FOXCONN SDX6X
++	{PCI_DEVICE(0x105b, 0xe11d)}, //FOXCONN T99W640 / Dell DW5934e (SDX72)
++	{PCI_DEVICE(0x105b, 0xe11e)}, //FOXCONN T99W640 / Dell DW5934e non-eSIM
+ 	{PCI_DEVICE(0x1eac, 0x1001)}, //EM120
+ 	{PCI_DEVICE(0x1eac, 0x1002)}, //EM160
+ 	{PCI_DEVICE(0x1eac, 0x1004)}, //RM520
+diff --git a/driver/quectel_MHI/src/core/mhi_init.c b/driver/quectel_MHI/src/core/mhi_init.c
+index 8d399dd..c0fb07f 100644
+--- a/driver/quectel_MHI/src/core/mhi_init.c
++++ b/driver/quectel_MHI/src/core/mhi_init.c
+@@ -1812,6 +1812,9 @@ static struct chan_cfg_t chan_cfg[] = {
+ //"Qualcomm EDL "
+ 	{"EDL", MHI_CLIENT_EDL_OUT, NUM_MHI_CHAN_RING_ELEMENTS},
+ 	{"EDL", MHI_CLIENT_EDL_IN, NUM_MHI_CHAN_RING_ELEMENTS},
++//"Qualcomm PCIe ADB (channels 36/37, MHI_CLIENT_ADB_FB_*)"
++	{"ADB", MHI_CLIENT_ADB_FB_OUT, NUM_MHI_CHAN_RING_ELEMENTS},
++	{"ADB", MHI_CLIENT_ADB_FB_IN, NUM_MHI_CHAN_RING_ELEMENTS},
+ #ifdef ENABLE_IP_SW0
+ //"Qualcomm PCIe LOCAL Adapter"
+ 	{"IP_SW0", MHI_CLIENT_IP_SW_0_OUT, NUM_MHI_SW_IP_RING_ELEMENTS},
+diff --git a/driver/quectel_MHI/src/devices/mhi_netdev_quectel.c b/driver/quectel_MHI/src/devices/mhi_netdev_quectel.c
+index 1294cbc..5d2028e 100644
+--- a/driver/quectel_MHI/src/devices/mhi_netdev_quectel.c
++++ b/driver/quectel_MHI/src/devices/mhi_netdev_quectel.c
+@@ -3333,7 +3333,8 @@ static int mhi_netdev_probe(struct mhi_device *mhi_dev,
+ 	mhi_netdev->mbim_mux_id = 0;
+ 	if ((mhi_dev->vendor == 0x17cb && mhi_dev->dev_id == 0x0309)
+ 		|| (mhi_dev->vendor == 0x17cb && mhi_dev->dev_id == 0x011a)
+-		|| (mhi_dev->vendor == 0x1eac && mhi_dev->dev_id == 0x100b))
++		|| (mhi_dev->vendor == 0x1eac && mhi_dev->dev_id == 0x100b)
++		|| (mhi_dev->vendor == 0x105b && mhi_dev->dev_id == 0xe11d))
+ 	{
+ 		mhi_netdev->mbim_mux_id = MBIM_MUX_ID_SDX7X;
+ 	}
+diff --git a/driver/quectel_MHI/src/devices/mhi_uci.c b/driver/quectel_MHI/src/devices/mhi_uci.c
+index a735ca7..12fed16 100644
+--- a/driver/quectel_MHI/src/devices/mhi_uci.c
++++ b/driver/quectel_MHI/src/devices/mhi_uci.c
+@@ -926,6 +926,7 @@ static const struct mhi_device_id mhi_uci_match_table[] = {
+ 	{ .chan = "QMI0", .driver_data = 0x1000 },
+ 	{ .chan = "QMI1", .driver_data = 0x1000 },
+ 	{ .chan = "DUN", .driver_data = 0x1000 },
++	{ .chan = "ADB", .driver_data = 0x1000 },
+ #ifdef ENABLE_ADPL
+ 	{ .chan = "ADPL", .driver_data = 0x1000 },
+ #endif

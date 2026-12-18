@@ -71,6 +71,23 @@ echo "install feeds"
 ./scripts/feeds install -a || { echo "install feeds failed"; exit 1; }
 ./scripts/feeds install -a -f -p qmodem || { echo "install qmodem feeds failed"; exit 1; }
 
+# --- DW5934e / T99W640 qmodem 适配补丁 ---
+# 1) qmodem 的 pcie_mhi 驱动加入 Foxconn 105b:e11d/e11e PCI ID、ADB MHI 通道和 SDX7X MBIM TCI 112 映射
+# 2) Foxconn 运营商查询遇到 ???? 时回退数字 PLMN 模式（T99W640 显示中国联通）
+# 3) MHI 模式空 APN 时自动使用 quectel-CM-M 的 auto APN 选择
+echo "apply qmodem DW5934e patch"
+QMODEM_PATCH="$(pwd)/../qmodem-dw5934e.patch"
+if [ -f "$QMODEM_PATCH" ]; then
+    if git -C feeds/qmodem apply --check "$QMODEM_PATCH" 2>/dev/null; then
+        git -C feeds/qmodem apply "$QMODEM_PATCH"
+    elif git -C feeds/qmodem apply --reverse --check "$QMODEM_PATCH" 2>/dev/null; then
+        echo "qmodem DW5934e patch already applied"
+    else
+        echo "qmodem DW5934e patch failed to apply" >&2
+        exit 1
+    fi
+fi
+
 # --- libqmi: 只有 main 分支带 FOXAP (QMI 服务 0xE4)，DW5934e 的 FCC 解锁需要 ---
 # 1.40 尚未发版，main 当前为 1.39.1，锁定 commit 保证可复现
 echo "bump libqmi to main for FOXAP support"
