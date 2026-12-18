@@ -1,5 +1,5 @@
 diff --git a/application/qmodem/files/usr/share/qmodem/modem_dial.sh b/application/qmodem/files/usr/share/qmodem/modem_dial.sh
-index b319532..40d30ce 100755
+index b319532..7a2f61e 100755
 --- a/application/qmodem/files/usr/share/qmodem/modem_dial.sh
 +++ b/application/qmodem/files/usr/share/qmodem/modem_dial.sh
 @@ -1255,6 +1255,9 @@ mbim_dial(){
@@ -12,6 +12,25 @@ index b319532..40d30ce 100755
      qmi_dial
  }
  
+@@ -1332,6 +1335,18 @@ at_dial()
+     if [ -z "$pdp_type" ];then
+         pdp_type="IP"
+     fi
++    if [ "$apn" = "auto" ]; then
++        local imsi=""
++        imsi=$(cmd_dial_command "$at_port" "AT+CIMI" 2>/dev/null | tr -d '\r' | grep -E '^[0-9]{15}$' | head -n1)
++        case "$imsi" in
++            46000*|46002*|46004*|46007*|46008*) apn="cmnet" ;;
++            46001*|46006*|46009*|46010*) apn="3gnet" ;;
++            46003*|46005*|46011*|46012*) apn="ctnet" ;;
++            46015*) apn="cbnet" ;;
++            *) apn="3gnet" ;;
++        esac
++        m_debug "auto APN selected: apn=$apn imsi=${imsi:-unknown}"
++    fi
+     [ -n "$apn" ] && apn_append=",\"$apn\"" || apn_append=""
+     local at_command='AT+COPS=0,0'
+     tmp=$(cmd_dial_command "${at_port}" "${at_command}")
 diff --git a/application/qmodem/files/usr/share/qmodem/vendor/foxconn.sh b/application/qmodem/files/usr/share/qmodem/vendor/foxconn.sh
 index eaf15a2..fdf6a3a 100644
 --- a/application/qmodem/files/usr/share/qmodem/vendor/foxconn.sh

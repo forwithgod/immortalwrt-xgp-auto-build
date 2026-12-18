@@ -1,0 +1,36 @@
+#!/bin/sh
+# FM350-GL (Fibocom, MediaTek T700) over USB RNDIS.
+# Keep pdp_index=0 and let the qmodem at_dial() auto-APN patch select the
+# operator APN from IMSI (cmnet / 3gnet / ctnet / cbnet).
+uci set qmodem.8_1=modem-device
+uci set qmodem.8_1.alias='wwan'
+uci set qmodem.8_1.path='/sys/bus/usb/devices/8-1/'
+uci set qmodem.8_1.data_interface='usb'
+uci set qmodem.8_1.enable_dial='1'
+uci set qmodem.8_1.soft_reboot='1'
+uci set qmodem.8_1.extend_prefix='1'
+uci set qmodem.8_1.pdp_type='ipv4v6'
+uci set qmodem.8_1.state='enabled'
+uci set qmodem.8_1.metric='20'
+uci set qmodem.8_1.name='fm350-gl'
+uci set qmodem.8_1.network='eth2'
+uci set qmodem.8_1.manufacturer='fibocom'
+uci set qmodem.8_1.platform='mediatek'
+uci set qmodem.8_1.suggest_pdp_index='0'
+uci set qmodem.8_1.pdp_index='0'
+uci set qmodem.8_1.apn='auto'
+uci set qmodem.8_1.at_port='/dev/ttyUSB1'
+uci set qmodem.8_1.modes='rndis'
+uci -q delete qmodem.8_1.valid_at_ports
+uci add_list qmodem.8_1.valid_at_ports='/dev/ttyUSB1'
+uci -q delete qmodem.8_1.ports
+uci add_list qmodem.8_1.ports='/dev/ttyUSB1'
+uci commit qmodem
+
+# Keep SQM disabled; BBR + fq is provided by the sysctl overlay.
+if uci -q get sqm.eth1 >/dev/null 2>&1; then
+    uci set sqm.eth1.enabled='0'
+    uci commit sqm
+fi
+[ -x /etc/init.d/sqm ] && /etc/init.d/sqm disable
+exit 0
